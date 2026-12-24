@@ -37,3 +37,9 @@ Snapshots contain check IDs and statuses only. They omit hostnames, raw evidence
 The original collector checks SSH configuration, firewall status, automatic updates and local accounts. It uses local heuristics and can misinterpret missing permissions or distribution-specific defaults. The snapshot treats an inaccessible SSH configuration (`SSH-000`) as unknown. Other results retain the collector's verdicts.
 
 Framework references are illustrative. A passing result does not establish regulatory compliance. AWS collection is not implemented.
+
+## From remote access to recovery testing
+
+[Remote access](https://github.com/CLERC-Tom/Personnal_VPN_Tunnel) → **FinSec-Auditor** → [Evidence Ledger](https://github.com/CLERC-Tom/evidence-ledger) → [Restore Drill](https://github.com/CLERC-Tom/restore-drill)
+
+Comparing snapshots shows what changed, but a quarterly review also requires knowing when the checks ran. Since FinSec snapshots lack timestamps, [Evidence Ledger](https://github.com/CLERC-Tom/evidence-ledger) uses observation dates from a separate inventory to flag stale or missing evidence.
