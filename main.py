@@ -1,4 +1,7 @@
+import json
+
 import click
+from reports import compare, read_report, snapshot
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -52,6 +55,10 @@ def print_findings(findings: list[Finding], target: str):
         )
 
     console.print(table)
+    print_summary(findings)
+
+
+def print_summary(findings):
     failures = [f for f in findings if not f.passed]
     if failures:
         console.print("\n[bold red]══ Détail des non-conformités ══[/bold red]\n")
@@ -71,10 +78,12 @@ def print_findings(findings: list[Finding], target: str):
     high     = sum(1 for f in findings if f.severity == Severity.HIGH and not f.passed)
     score    = int((passed / total) * 100) if total else 0
 
-    score_color = "green" if score >= 80 else ("yellow" if score >= 50 else "red")
+    score_color = "yellow" if score >= 50 else "red"
+    if score >= 80:
+        score_color = "green"
 
     summary = (
-        f"[bold]Score de conformité : [{score_color}]{score}%[/{score_color}][/bold]   "
+        f"[bold]Taux de réussite : [{score_color}]{score}%[/{score_color}][/bold]   "
         f"| ✅ {passed}/{total} checks passés  "
         f"| ⚫️ {critical} Critiques  "
         f"| 🔴 {high} High"
@@ -91,17 +100,34 @@ def audit():
     pass
 
 @audit.command("linux")
-@click.option("--output", "-o", type=click.Path(), default=None,
-              help="Chemin pour sauvegarder le rapport HTML (optionnel).")
+@click.option("--output", "-o", type=click.Path(dir_okay=False), help="Create a new JSON snapshot.")
 def audit_linux(output):
     print_banner()
-    console.print("[bold cyan]🔍 Démarrage de l'audit Linux...[/bold cyan]\n")
-
     findings = run_linux_audit()
     print_findings(findings, target="Linux OS Hardening")
-
     if output:
-        console.print(f"\n[dim]📄 Rapport HTML → {output} (feature Phase 3)[/dim]")
+        try:
+            payload = json.dumps(snapshot(findings), indent=2)
+            with open(output, "x", encoding="utf-8") as stream:
+                stream.write(payload + "\n")
+        except (OSError, ValueError) as error:
+            raise click.ClickException(str(error)) from error
+
+
+@cli.command(help="Compare two snapshots without running any host checks.")
+@click.argument("baseline", type=click.Path(exists=True, dir_okay=False))
+@click.argument("current", type=click.Path(exists=True, dir_okay=False))
+def diff(baseline, current):
+    try:
+        changes = compare(read_report(baseline), read_report(current))
+    except (OSError, ValueError) as error:
+        raise click.BadParameter(str(error)) from error
+    click.echo(json.dumps(changes, indent=2))
+    if changes["missing"] or changes["unknown"]:
+        raise click.exceptions.Exit(2)
+    if changes["regressed"]:
+        raise click.exceptions.Exit(1)
+
 
 @audit.command("aws")
 def audit_aws():
