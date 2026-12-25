@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "finsec-auditor"
+dynamic = ["version"]
+description = "Linux hardening audit and compliance workbench for DORA and ISO 27001"
+readme = "README.md"
+requires-python = ">=3.11.4"
+dependencies = [
+    "click==8.5.1",
+    "rich==15.0.0",
+]
+
+[project.scripts]
+finsec = "finsec.cli:cli"
+
+[tool.setuptools.dynamic]
+version = {attr = "finsec.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["finsec*"]

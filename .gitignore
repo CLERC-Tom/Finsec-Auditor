@@ -5,6 +5,7 @@ __pycache__/
 *.so
 .Python
 venv/
+.venv/
 ENV/
 env/
 *.egg-info/
@@ -23,9 +24,9 @@ build/
 Thumbs.db
 
 # Reports (generated outputs)
-*.html
-*.json
-reports/
+/*.html
+/*.json
+/reports/
 
 # Docker
 docker/volumes/

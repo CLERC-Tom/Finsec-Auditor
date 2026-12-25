@@ -1,13 +1,15 @@
+import contextlib
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from auditors.linux import Finding, Severity
-from main import cli
-from reports import compare, snapshot, validate
+from finsec.auditors.linux import Finding, Severity
+from finsec.cli import cli
+from finsec.reports import compare, snapshot, validate
 
 
 class ReportTests(unittest.TestCase):
@@ -34,10 +36,10 @@ class ReportTests(unittest.TestCase):
         finding = Finding("SSH-000", "", "", Severity.MEDIUM, "", "", False)
         self.assertEqual(validate(snapshot([finding])), {"SSH-000": "unknown"})
 
-    @patch("main.run_linux_audit")
+    @patch("finsec.auditors.commands.run_linux_audit")
     def test_export_and_compare(self, audit):
         runner = CliRunner()
-        with runner.isolated_filesystem():
+        with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
             args = ["audit", "linux", "-o", "old.json"]
             audit.return_value = [Finding("A", "A", "", Severity.PASS, "", "", True, "private")]
             self.assertEqual(runner.invoke(cli, args).exit_code, 0)

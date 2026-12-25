@@ -4,16 +4,16 @@ Compare two Linux audit snapshots to find new failures, confirmed fixes and gaps
 
 ## Try it with synthetic data
 
-From the repository root with Python 3.10 or later on Linux or macOS, run
+From the repository root with Python 3.11.4 or later on Linux or macOS, run
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install click==8.1.7 rich==13.7.0
+python -m pip install .
 python -m unittest -v
 printf '%s\n' '{"schema":"finsec/v1","checks":[{"id":"A","status":"fail"},{"id":"B","status":"fail"}]}' > before.json
 printf '%s\n' '{"schema":"finsec/v1","checks":[{"id":"A","status":"pass"}]}' > after.json
-python main.py diff before.json after.json
+finsec diff before.json after.json
 ```
 
 The example exits with code 2. A passed on the second run, but B disappeared. Counting both as fixes would hide a loss of coverage.
@@ -28,7 +28,7 @@ The JSON output lists changed IDs and persistent failures. A new failure appears
 
 ## Capture a snapshot
 
-On an authorised Linux host, run `python main.py audit linux --output baseline.json`. Repeat with a fresh filename after a change. Compare runs from the same host, collector version and privilege level. The tool does not verify those conditions.
+On an authorised Linux host, run `finsec audit linux --output baseline.json`. Repeat with a fresh filename after a change. Compare runs from the same host, collector version and privilege level. The tool does not verify those conditions.
 
 Snapshots contain check IDs and statuses only. They omit hostnames, raw evidence and remediation text. Existing files are never overwritten. The terminal may still display sensitive details.
 
