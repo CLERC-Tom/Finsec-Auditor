@@ -1,112 +1,88 @@
 import json
 
 import click
+from rich.markup import escape
+
+from finsec import console
+from finsec.auditors import catalog
+from finsec.auditors.model import FAIL, PASS, UNKNOWN, Finding, tally
+from finsec.auditors.registry import FAMILIES, run_linux_audit
+from finsec.errors import Invalid
 from finsec.reports import compare, read_report, snapshot
-from rich.console import Console
-from rich.table import Table
-from rich.panel import Panel
-from rich.text import Text
-from rich import box
-from finsec.auditors.linux import run_linux_audit, Severity, SEVERITY_COLORS, Finding
 
-console = Console()
-
-SEVERITY_ICONS = {
-    Severity.CRITICAL : "⚫️",
-    Severity.HIGH : "🔴",
-    Severity.MEDIUM : "🟡",
-    Severity.LOW : "🔵",
-    Severity.PASS : "✅",
-}
-
-def print_banner():
-    banner = Text()
-    banner.append("  FinSec", style="bold cyan")
-    banner.append("-Auditor", style="bold white")
-    banner.append("  |  Security & Compliance Audit Tool\n", style="dim white")
-    banner.append("  Built for FinTech & DORA compliance context\n", style="dim cyan")
-    console.print(Panel(banner, border_style="cyan", padding=(0, 2)))
-
-def print_findings(findings: list[Finding], target: str):
-    table = Table(
-        title=f"[bold]Audit Results — {target}[/bold]",
-        box=box.ROUNDED,
-        border_style="cyan",
-        show_lines=True,
-        header_style="bold white on #1a1a2e",
-    )
-    table.add_column("ID",          style="dim", width=8)
-    table.add_column("Statut",      width=6, justify="center")
-    table.add_column("Check",       style="bold", min_width=30)
-    table.add_column("Sévérité",    width=10, justify="center")
-    table.add_column("Mapping GRC", style="dim cyan", min_width=35)
-
-    for f in findings:
-        color  = SEVERITY_COLORS[f.severity]
-        icon   = SEVERITY_ICONS[f.severity]
-        status = "[bold green]PASS[/bold green]" if f.passed else f"[{color}]FAIL[/{color}]"
-
-        table.add_row(
-            f.check_id,
-            status,
-            f.title,
-            f"[{color}]{icon} {f.severity.value}[/{color}]",
-            f.mapping,
-        )
-
-    console.print(table)
-    print_summary(findings)
+RESULT_COLUMNS = ["id", "status", "severity", "title", "mapping"]
+REVIEW_COLUMNS = ["id", "status", "details", "remediation"]
+CATALOGUE_COLUMNS = ["id", "family", "severity", "title", "mapping"]
 
 
-def print_summary(findings):
-    failures = [f for f in findings if not f.passed]
-    if failures:
-        console.print("\n[bold red]══ Détail des non-conformités ══[/bold red]\n")
-        for f in failures:
-            color = SEVERITY_COLORS[f.severity]
-            console.print(Panel(
-                f"[bold]{f.description}[/bold]\n\n"
-                f"[yellow]🔧 Remédiation :[/yellow] {f.remediation}\n"
-                f"[dim]📋 Détails      : {f.details}[/dim]",
-                title=f"[{color}]{SEVERITY_ICONS[f.severity]} [{f.check_id}] {f.title}[/{color}]",
-                border_style=color,
-                padding=(1, 2),
-            ))
-    total    = len(findings)
-    passed   = sum(1 for f in findings if f.passed)
-    critical = sum(1 for f in findings if f.severity == Severity.CRITICAL and not f.passed)
-    high     = sum(1 for f in findings if f.severity == Severity.HIGH and not f.passed)
-    score    = int((passed / total) * 100) if total else 0
+def as_row(finding: Finding) -> dict:
+    return {"id": finding.check_id, "family": finding.family, "status": finding.status,
+            "severity": finding.severity.value, "title": finding.title, "details": finding.details,
+            "remediation": finding.remediation, "mapping": finding.mapping}
 
-    score_color = "yellow" if score >= 50 else "red"
-    if score >= 80:
-        score_color = "green"
 
-    summary = (
-        f"[bold]Taux de réussite : [{score_color}]{score}%[/{score_color}][/bold]   "
-        f"| ✅ {passed}/{total} checks passés  "
-        f"| ⚫️ {critical} Critiques  "
-        f"| 🔴 {high} High"
-    )
-    console.print(Panel(summary, border_style="cyan", title="[bold]Résumé[/bold]"))
+def cells(rows: list[dict], columns: list[str]) -> list[list[str]]:
+    return [[escape(row[column]) for column in columns] for row in rows]
 
-@click.group()
+
+def summary(findings: list[Finding]) -> str:
+    counts = tally(findings)
+    line = f"{counts[PASS]} pass, {counts[FAIL]} fail, {counts[UNKNOWN]} unknown."
+    if counts["score"] is None:
+        return f"{line} No score: no check could be decided."
+    return (f"{line} Score {counts['score']}% of the {counts['decided']} decided checks, "
+            f"{counts[UNKNOWN]} unknown checks are not counted.")
+
+
+def show(findings: list[Finding]) -> None:
+    rows = [as_row(finding) for finding in findings]
+    console.table("Linux host audit", RESULT_COLUMNS, cells(rows, RESULT_COLUMNS))
+    review = [row for row in rows if row["status"] != PASS]
+    if review:
+        console.table("To review", REVIEW_COLUMNS, cells(review, REVIEW_COLUMNS))
+    click.echo(summary(findings))
+
+
+def write_snapshot(findings: list[Finding], output: str) -> None:
+    try:
+        payload = json.dumps(snapshot(findings), indent=2)
+        with open(output, "x", encoding="utf-8") as stream:
+            stream.write(payload + "\n")
+    except (OSError, ValueError) as error:
+        raise click.ClickException(str(error)) from error
+
+
+@click.group(help="Audit the hardening of a Linux host.")
 def audit():
     pass
 
-@audit.command("linux")
-@click.option("--output", "-o", type=click.Path(dir_okay=False), help="Create a new JSON snapshot.")
-def audit_linux(output):
-    print_banner()
-    findings = run_linux_audit()
-    print_findings(findings, target="Linux OS Hardening")
+
+@audit.command("linux", help="Run the host checks on this machine, or on a file system extracted under --root.")
+@click.option("--root", type=click.Path(exists=True, file_okay=False),
+              help="Audit the file system under DIR without running any command. Owners and modes are only "
+                   "trusted when the tree was extracted as root or is a mounted image.")
+@click.option("--output", "-o", type=click.Path(dir_okay=False),
+              help="Create a new JSON snapshot. An existing file is never overwritten.")
+@click.option("--only", "families", multiple=True, type=click.Choice(sorted(FAMILIES)),
+              help="Limit the audit to one family of checks. Repeat the option for several.")
+@click.option("--json", "as_json", is_flag=True, help="Print the findings as JSON.")
+def audit_linux(root, output, families, as_json):
+    try:
+        findings = run_linux_audit(root, families)
+    except Invalid as error:
+        raise click.ClickException(str(error)) from error
+    if as_json:
+        click.echo(json.dumps([as_row(finding) for finding in findings], indent=2))
+    else:
+        show(findings)
     if output:
-        try:
-            payload = json.dumps(snapshot(findings), indent=2)
-            with open(output, "x", encoding="utf-8") as stream:
-                stream.write(payload + "\n")
-        except (OSError, ValueError) as error:
-            raise click.ClickException(str(error)) from error
+        write_snapshot(findings, output)
+
+
+@audit.command("checks", help="List every host check with its family, severity and mapping.")
+@click.option("--json", "as_json", is_flag=True, help="Print the catalogue as JSON.")
+def audit_checks(as_json):
+    console.emit(catalog.entries(), CATALOGUE_COLUMNS, "Host checks", as_json)
 
 
 @click.command(help="Compare two snapshots without running any host checks.")
@@ -122,18 +98,3 @@ def diff(baseline, current):
         raise click.exceptions.Exit(2)
     if changes["regressed"]:
         raise click.exceptions.Exit(1)
-
-
-@audit.command("aws")
-def audit_aws():
-    print_banner()
-    console.print("[yellow]⚠️  Module AWS en cours de développement (Phase 2).[/yellow]")
-
-@audit.command("all")
-def audit_all():
-    print_banner()
-    console.print("[bold cyan]🔍 Audit complet — Linux + AWS[/bold cyan]\n")
-
-    findings = run_linux_audit()
-    print_findings(findings, target="Linux OS Hardening")
-    console.print("\n[yellow]⚠️  Module AWS disponible en Phase 2.[/yellow]")

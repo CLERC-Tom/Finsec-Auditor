@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from finsec.auditors.linux import Finding, Severity
+from finsec.auditors.model import Finding, Severity
 from finsec.cli import cli
 from finsec.reports import compare, snapshot, validate
 
@@ -33,7 +33,7 @@ class ReportTests(unittest.TestCase):
             validate({"schema": "other", "checks": [row]})
 
     def test_inaccessible_ssh(self):
-        finding = Finding("SSH-000", "", "", Severity.MEDIUM, "", "", False)
+        finding = Finding("SSH-000", "", "", Severity.MEDIUM, "", "", "unknown")
         self.assertEqual(validate(snapshot([finding])), {"SSH-000": "unknown"})
 
     @patch("finsec.auditors.commands.run_linux_audit")
@@ -41,7 +41,7 @@ class ReportTests(unittest.TestCase):
         runner = CliRunner()
         with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
             args = ["audit", "linux", "-o", "old.json"]
-            audit.return_value = [Finding("A", "A", "", Severity.PASS, "", "", True, "private")]
+            audit.return_value = [Finding("A", "A", "", Severity.LOW, "", "", "pass", "private")]
             self.assertEqual(runner.invoke(cli, args).exit_code, 0)
             self.assertNotIn("private", Path("old.json").read_text())
             self.assertEqual(runner.invoke(cli, args).exit_code, 1)

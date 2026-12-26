@@ -24,10 +24,7 @@ def validate(report):
 def snapshot(findings):
     checks = []
     for finding in findings:
-        status = "pass" if finding.passed else "fail"
-        if finding.check_id == "SSH-000":
-            status = "unknown"
-        checks.append({"id": finding.check_id, "status": status})
+        checks.append({"id": finding.check_id, "status": finding.status})
     report = {"schema": "finsec/v1", "checks": checks}
     validate(report)
     return report
